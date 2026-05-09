@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Layer Designer — Interactive Preview</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #1a1a2e;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px;
+      min-height: 100vh;
+    }
+    h1 { font-size: 18px; font-weight: 600; margin-bottom: 6px; color: #f8fafc; }
+    .subtitle { font-size: 12px; color: #94a3b8; margin-bottom: 10px; text-align: center; }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+    }
+    .toolbar button, .toolbar label.btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .toolbar button:hover, .toolbar label.btn:hover { background: #334155; }
+    .toolbar button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .toolbar button.primary:hover { background: #1d4ed8; }
+    .toolbar input[type="file"] { display: none; }
+    .toolbar .status { font-size: 11px; color: #64748b; margin-left: 8px; }
+    .toolbar .status.ok { color: #22c55e; }
+    .toolbar .status.warn { color: #f59e0b; }
+
+    /* Project info */
+    .project-info {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 14px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .project-info span { color: #94a3b8; }
+    .project-info strong { color: #e2e8f0; }
+
+    /* Canvas */
+    .canvas-wrap {
+      background: #0f0f1a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      position: relative;
+    }
+    .canvas {
+      position: relative;
+      background: #0f0f1a;
+      overflow: hidden;
+    }
+
+    /* Layer */
+    .layer {
+      position: absolute;
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+    }
+    .layer:active { cursor: grabbing; }
+    .layer.selected { outline: 2px solid #3b82f6; z-index: 9999 !important; }
+    .layer.is-panel {
+      outline: 1px dashed #64748b;
+      background: rgba(30, 41, 59, 0.3);
+    }
+    .layer.is-panel.selected { outline: 2px solid #f59e0b; }
+
+    /* Repeat group: mirrors Figma Auto Layout structure */
+    .repeat-group {
+      position: absolute;
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+    }
+    .repeat-group:active { cursor: grabbing; }
+    .repeat-group.selected { outline: 2px solid #3b82f6; }
+
+    .repeat-group .panel-bg {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .repeat-group .panel-bg img {
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .repeat-autoframe {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 1;
+      display: flex;
+    }
+    .repeat-autoframe.grid {
+      display: grid;
+    }
+
+    .repeat-instance {
+      position: relative;
+      flex-shrink: 0;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .repeat-instance img {
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+    }
+    .repeat-instance:hover {
+      outline: 1px dashed rgba(59, 130, 246, 0.5);
+    }
+    .layer img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+    }
+    .layer-label {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      font-size: 10px;
+      padding: 3px 6px;
+      opacity: 0;
+      transition: opacity 0.15s;
+      pointer-events: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .layer:hover .layer-label { opacity: 1; }
+
+    /* Resize handles */
+    .resize-handle {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      background: #3b82f6;
+      border: 1px solid #1e293b;
+      border-radius: 2px;
+      display: none;
+      z-index: 10000;
+    }
+    .layer.selected .resize-handle { display: block; }
+    .resize-handle.nw { top: -5px; left: -5px; cursor: nw-resize; }
+    .resize-handle.n  { top: -5px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+    .resize-handle.ne { top: -5px; right: -5px; cursor: ne-resize; }
+    .resize-handle.w  { top: 50%; left: -5px; transform: translateY(-50%); cursor: w-resize; }
+    .resize-handle.e  { top: 50%; right: -5px; transform: translateY(-50%); cursor: e-resize; }
+    .resize-handle.sw { bottom: -5px; left: -5px; cursor: sw-resize; }
+    .resize-handle.s  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+    .resize-handle.se { bottom: -5px; right: -5px; cursor: se-resize; }
+
+    /* Editor panel */
+    .editor-panel {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 10px 0;
+      font-size: 12px;
+      width: 100%;
+      max-width: 600px;
+    }
+    .editor-panel h3 {
+      font-size: 13px;
+      color: #f8fafc;
+      margin-bottom: 8px;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 6px;
+    }
+    .editor-panel .field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .editor-panel label {
+      color: #94a3b8;
+      min-width: 60px;
+      flex-shrink: 0;
+    }
+    .editor-panel input[type="text"],
+    .editor-panel input[type="number"] {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      flex: 1;
+    }
+    .editor-panel input[type="number"] { width: 70px; flex: none; }
+    .editor-panel .row {
+      display: flex;
+      gap: 8px;
+    }
+    .editor-panel .row .field { flex: 1; }
+    .editor-panel .empty {
+      color: #64748b;
+      text-align: center;
+      padding: 10px;
+    }
+
+    /* Layer list */
+    .layer-list {
+      margin-top: 10px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 800px;
+    }
+    .layer-tag {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .layer-tag:hover { background: #334155; }
+    .layer-tag.hidden { opacity: 0.4; text-decoration: line-through; }
+    .layer-tag.selected { border-color: #3b82f6; color: #3b82f6; }
+
+    /* Modal for load prompt */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20000;
+    }
+    .modal {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 400px;
+      text-align: center;
+    }
+    .modal h2 { font-size: 16px; margin-bottom: 12px; }
+    .modal p { font-size: 12px; color: #94a3b8; margin-bottom: 16px; }
+    .modal button { margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Layer Designer — Interactive Preview</h1>
+  <div class="subtitle" id="subtitle">Load an <code>enhanced_layer_plan.json</code> to begin</div>
+
+  <div class="toolbar">
+    <input type="file" id="fileInput" accept=".json">
+    <label for="fileInput" class="btn">📂 Load JSON</label>
+    <button class="primary" onclick="saveJSON()">💾 Save JSON</button>
+    <button onclick="resetLayout()">↩ Reset</button>
+    <button onclick="fitToScreen()">⛶ Fit</button>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div class="project-info" id="projectInfo" style="display:none;">
+    <span>Project: <strong id="pName">—</strong></span>
+    <span>Canvas: <strong id="pCanvas">—</strong></span>
+    <span>Layers: <strong id="pLayers">—</strong></span>
+  </div>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas" id="canvas"></div>
+  </div>
+
+  <div class="editor-panel" id="editorPanel">
+    <h3>📝 Layer Properties</h3>
+    <div class="empty">Select a layer to edit its properties</div>
+  </div>
+
+  <div class="layer-list" id="layerList"></div>
+
+  <script>
+    // ─── State ───
+    let data = null;
+    let originalData = null;
+    let selectedName = null;
+    let isDragging = false;
+    let isResizing = false;
+    let resizeDir = '';
+    let startX = 0, startY = 0;
+    let startLeft = 0, startTop = 0, startWidth = 0, startHeight = 0;
+    let canvasScale = 1;
+    let pendingImportLayer = null;
+    let dragTarget = null;
+
+    const canvas = document.getElementById('canvas');
+    const canvasWrap = document.getElementById('canvasWrap');
+    const statusEl = document.getElementById('status');
+    const editorPanel = document.getElementById('editorPanel');
+    const layerList = document.getElementById('layerList');
+    const subtitle = document.getElementById('subtitle');
+
+    // ─── Auto-load from same directory ───
+    fetch('./enhanced_layer_plan.json')
+      .then(r => { if (!r.ok) throw new Error('not found'); return r.json(); })
+      .then(json => { loadData(json); status('Auto-loaded enhanced_layer_plan.json', 'ok'); })
+      .catch(err => {
+        status('Auto-load failed — click Load JSON', 'warn');
+        showLoadModal();
+      });
+
+    // ─── File input handler ───
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const json = JSON.parse(ev.target.result);
+          loadData(json);
+          status('Loaded: ' + file.name, 'ok');
+          // Close modal if open
+          document.querySelectorAll('.modal-overlay').forEach(el => el.remove());
+        } catch (err) {
+          alert('Invalid JSON: ' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    function showLoadModal() {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML = `
+        <div class="modal">
+          <h2>📂 Load Layout JSON</h2>
+          <p>Could not auto-load <code>enhanced_layer_plan.json</code>.<br>
+          Please click "Load JSON" to select your layout file.</p>
+          <button class="primary" onclick="document.getElementById('fileInput').click()">📂 Load JSON</button>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      // Remove on click outside
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) overlay.remove();
+      });
+    }
+
+    // ─── Load Data ───
+    function loadData(json) {
+      data = JSON.parse(JSON.stringify(json));
+      originalData = JSON.parse(JSON.stringify(json));
+      renderAll();
+      document.getElementById('projectInfo').style.display = 'flex';
+      document.getElementById('pName').textContent = data.project || '—';
+      const dims = data.dimensions || {};
+      document.getElementById('pCanvas').textContent = (dims.width || '?') + ' × ' + (dims.height || '?');
+      document.getElementById('pLayers').textContent = (data.layers || []).length;
+      subtitle.innerHTML = 'Drag layers to reposition. Drag handles to resize. Click "Save JSON" to export.';
+    }
+
+    // ─── Render ───
+    function renderAll() {
+      if (!data) return;
+      const dims = data.dimensions || { width: 1024, height: 1024 };
+      canvas.style.width = dims.width + 'px';
+      canvas.style.height = dims.height + 'px';
+
+      // Clear
+      canvas.innerHTML = '';
+      layerList.innerHTML = '';
+
+      const order = data.stacking_order || [];
+      const orderMap = {};
+      order.forEach((name, i) => orderMap[name] = i);
+      const allLayers = [...(data.layers || [])];
+
+      // Separate repeat groups from regular layers
+      const repeatGroups = {};
+      const regularLayers = [];
+
+      for (const layer of allLayers) {
+        if (layer.is_repeat_parent) {
+          repeatGroups[layer.id || layer.name] = { parent: layer, instances: [], panel: null };
+        }
+      }
+      for (const layer of allLayers) {
+        if (layer.is_repeat_instance && layer.parent_id && repeatGroups[layer.parent_id]) {
+          repeatGroups[layer.parent_id].instances.push(layer);
+        } else if (layer.is_repeat_panel && layer.repeat_parent_id && repeatGroups[layer.repeat_parent_id]) {
+          repeatGroups[layer.repeat_parent_id].panel = layer;
+        } else if (!layer.is_repeat_parent) {
+          regularLayers.push(layer);
+        }
+      }
+
+      // Sort regular layers by stacking order
+      regularLayers.sort((a, b) => (orderMap[a.name] || 0) - (orderMap[b.name] || 0));
+
+      // Render regular layers
+      for (const layer of regularLayers) {
+        renderRegularLayer(layer, orderMap);
+      }
+
+      // Render repeat groups (respect stacking order of parent)
+      const groupList = Object.values(repeatGroups).sort((a, b) => {
+        return (orderMap[a.parent.name] || 0) - (orderMap[b.parent.name] || 0);
+      });
+      for (const group of groupList) {
+        renderRepeatGroup(group, orderMap);
+      }
+
+      // Build layer list with repeat instance grouping
+      buildLayerList(allLayers);
+
+      // Resize handle events
+      canvas.querySelectorAll('.resize-handle').forEach(h => {
+        h.addEventListener('mousedown', onHandleMouseDown);
+      });
+
+      updateEditor();
+    }
+
+    function renderRegularLayer(layer, orderMap) {
+      const l = layer.layout || {};
+      const el = document.createElement('div');
+      el.className = 'layer';
+      if (layer.is_repeat_panel) el.classList.add('is-panel');
+      el.dataset.name = layer.name;
+      el.style.left = (l.x || 0) + 'px';
+      el.style.top = (l.y || 0) + 'px';
+      el.style.width = (l.width || 100) + 'px';
+      el.style.height = (l.height || 100) + 'px';
+      el.style.zIndex = orderMap[layer.name] || 0;
+      if (layer.opacity !== undefined) el.style.opacity = layer.opacity;
+
+      const img = document.createElement('img');
+      img.src = layer.source || '';
+      img.alt = layer.name;
+      img.onerror = () => {
+        img.style.display = 'none';
+        const placeholder = document.createElement('div');
+        placeholder.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(30,41,59,0.8);border:1px dashed #475569;color:#94a3b8;font-size:11px;cursor:pointer;border-radius:4px;';
+        placeholder.textContent = '📂 Click to import image';
+        placeholder.title = 'Source not found: ' + (layer.source || 'none');
+        placeholder.onclick = (e) => {
+          e.stopPropagation();
+          importImageForLayer(layer.name);
+        };
+        el.appendChild(placeholder);
+      };
+
+      const label = document.createElement('div');
+      label.className = 'layer-label';
+      label.textContent = layer.name;
+
+      const handles = ['nw','n','ne','w','e','sw','s','se'].map(dir =>
+        `<div class="resize-handle ${dir}" data-dir="${dir}"></div>`
+      ).join('');
+
+      el.appendChild(img);
+      el.appendChild(label);
+      el.insertAdjacentHTML('beforeend', handles);
+      canvas.appendChild(el);
+
+      el.addEventListener('mousedown', onLayerMouseDown);
+    }
+
+    function resolvePadding(config) {
+      const p = config.padding;
+      if (p !== undefined && p !== null) {
+        if (typeof p === 'object') {
+          return {
+            top: p.top || 0,
+            right: p.right || 0,
+            bottom: p.bottom || 0,
+            left: p.left || 0
+          };
+        }
+        const v = parseInt(p) || 0;
+        return { top: v, right: v, bottom: v, left: v };
+      }
+      return { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+
+    function renderRepeatGroup(group, orderMap) {
+      const parent = group.parent;
+      const config = parent.repeat_config || {};
+      const mode = parent.repeat_mode || 'grid';
+      const pLayout = parent.layout || {};
+
+      // Container: mirrors Figma container Frame (absolute positioned)
+      const container = document.createElement('div');
+      container.className = 'repeat-group';
+      container.dataset.name = parent.name;
+      container.dataset.groupId = parent.id || parent.name;
+      container.style.left = (pLayout.x || 0) + 'px';
+      container.style.top = (pLayout.y || 0) + 'px';
+      container.style.width = (pLayout.width || 100) + 'px';
+      container.style.height = (pLayout.height || 100) + 'px';
+      container.style.zIndex = orderMap[parent.name] || 999;
+      if (parent.opacity !== undefined) container.style.opacity = parent.opacity;
+
+      // Panel background (if exists)
+      if (group.panel) {
+        const panelEl = document.createElement('div');
+        panelEl.className = 'panel-bg';
+        const panelImg = document.createElement('img');
+        panelImg.src = group.panel.source || '';
+        panelImg.onerror = () => { panelImg.style.display = 'none'; };
+        panelEl.appendChild(panelImg);
+        container.appendChild(panelEl);
+      }
+
+      // AutoFrame: mirrors Figma auto layout frame (flex/grid)
+      const autoFrame = document.createElement('div');
+      autoFrame.className = 'repeat-autoframe' + (mode === 'grid' ? ' grid' : '');
+
+      const padding = resolvePadding(config);
+      autoFrame.style.padding = `${padding.top}px ${padding.right}px ${padding.bottom}px ${padding.left}px`;
+
+      if (mode === 'grid') {
+        const cols = config.cols || 1;
+        const gapX = config.gap_x || 0;
+        const gapY = config.gap_y || 0;
+        autoFrame.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+        autoFrame.style.gap = `${gapY}px ${gapX}px`;
+
+        for (const inst of group.instances) {
+          const instEl = createRepeatInstance(inst);
+          instEl.style.gridColumn = (inst.cell_col || 0) + 1;
+          instEl.style.gridRow = (inst.cell_row || 0) + 1;
+          autoFrame.appendChild(instEl);
+        }
+      } else if (mode === 'list') {
+        const direction = config.direction || 'horizontal';
+        const gap = config.gap || 0;
+        autoFrame.style.flexDirection = direction === 'horizontal' ? 'row' : 'column';
+        autoFrame.style.gap = gap + 'px';
+
+        for (const inst of group.instances) {
+          autoFrame.appendChild(createRepeatInstance(inst));
+        }
+      }
+
+      container.appendChild(autoFrame);
+
+      // Resize handles for container
+      const handles = ['nw','n','ne','w','e','sw','s','se'].map(dir =>
+        `<div class="resize-handle ${dir}" data-dir="${dir}"></div>`
+      ).join('');
+      container.insertAdjacentHTML('beforeend', handles);
+
+      canvas.appendChild(container);
+
+      // Clicking on the group selects the parent
+      container.addEventListener('mousedown', onRepeatGroupMouseDown);
+    }
+
+    function createRepeatInstance(inst) {
+      const el = document.createElement('div');
+      el.className = 'repeat-instance';
+      el.dataset.name = inst.name;
+
+      // Size: use cell_layout from parent if available, else instance layout
+      const cellW = inst.layout?.width || 100;
+      const cellH = inst.layout?.height || 100;
+      el.style.width = cellW + 'px';
+      el.style.height = cellH + 'px';
+
+      const img = document.createElement('img');
+      img.src = inst.source || '';
+      img.alt = inst.name;
+      img.onerror = () => { img.style.display = 'none'; };
+
+      el.appendChild(img);
+      return el;
+    }
+
+    // ─── Mouse Events ───
+    function onLayerMouseDown(e) {
+      if (e.target.classList.contains('resize-handle')) return;
+      e.stopPropagation();
+      selectLayer(e.currentTarget.dataset.name);
+      isDragging = true;
+      dragTarget = e.currentTarget;
+      startX = e.clientX;
+      startY = e.clientY;
+      startLeft = parseInt(dragTarget.style.left) || 0;
+      startTop = parseInt(dragTarget.style.top) || 0;
+    }
+
+    function onRepeatGroupMouseDown(e) {
+      if (e.target.classList.contains('resize-handle')) return;
+      e.stopPropagation();
+      selectLayer(e.currentTarget.dataset.name);
+      isDragging = true;
+      dragTarget = e.currentTarget;
+      startX = e.clientX;
+      startY = e.clientY;
+      startLeft = parseInt(dragTarget.style.left) || 0;
+      startTop = parseInt(dragTarget.style.top) || 0;
+    }
+
+    function onHandleMouseDown(e) {
+      e.stopPropagation();
+      e.preventDefault();
+      isResizing = true;
+      resizeDir = e.target.dataset.dir;
+      dragTarget = e.target.closest('.layer, .repeat-group');
+      selectedName = dragTarget.dataset.name;
+      selectLayer(selectedName);
+      startX = e.clientX;
+      startY = e.clientY;
+      startLeft = parseInt(dragTarget.style.left) || 0;
+      startTop = parseInt(dragTarget.style.top) || 0;
+      startWidth = parseInt(dragTarget.style.width) || 0;
+      startHeight = parseInt(dragTarget.style.height) || 0;
+    }
+
+    document.addEventListener('mousemove', (e) => {
+      if (isDragging && dragTarget) {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        dragTarget.style.left = (startLeft + dx) + 'px';
+        dragTarget.style.top = (startTop + dy) + 'px';
+        syncLayoutFromDOM(dragTarget.dataset.name);
+        updateEditor();
+      }
+      if (isResizing && dragTarget) {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        let newLeft = startLeft, newTop = startTop;
+        let newWidth = startWidth, newHeight = startHeight;
+        if (resizeDir.includes('e')) newWidth = Math.max(20, startWidth + dx);
+        if (resizeDir.includes('w')) { newWidth = Math.max(20, startWidth - dx); newLeft = startLeft + (startWidth - newWidth); }
+        if (resizeDir.includes('s')) newHeight = Math.max(20, startHeight + dy);
+        if (resizeDir.includes('n')) { newHeight = Math.max(20, startHeight - dy); newTop = startTop + (startHeight - newHeight); }
+        dragTarget.style.left = newLeft + 'px';
+        dragTarget.style.top = newTop + 'px';
+        dragTarget.style.width = newWidth + 'px';
+        dragTarget.style.height = newHeight + 'px';
+        syncLayoutFromDOM(dragTarget.dataset.name);
+        updateEditor();
+      }
+    });
+
+    document.addEventListener('mouseup', () => { isDragging = false; isResizing = false; dragTarget = null; });
+
+    // Click anywhere outside interactive elements to deselect
+    document.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.layer') ||
+          e.target.closest('.resize-handle') ||
+          e.target.closest('.editor-panel') ||
+          e.target.closest('.toolbar') ||
+          e.target.closest('.layer-tag')) {
+        return;
+      }
+      deselectAll();
+    });
+
+    // ─── Selection ───
+    function selectLayer(name) {
+      deselectAll();
+      selectedName = name;
+
+      const layer = (data.layers || []).find(l => l.name === name);
+
+      // If selecting an instance or panel, highlight the parent container
+      let containerId = null;
+      if (layer && layer.is_repeat_instance) containerId = layer.parent_id;
+      else if (layer && layer.is_repeat_panel) containerId = layer.repeat_parent_id;
+
+      if (containerId) {
+        const container = canvas.querySelector('.repeat-group[data-group-id="' + containerId + '"]');
+        if (container) container.classList.add('selected');
+      } else {
+        const el = getLayerEl(name);
+        if (el) el.classList.add('selected');
+        const container = canvas.querySelector('.repeat-group[data-name="' + name + '"]');
+        if (container) container.classList.add('selected');
+      }
+
+      const tag = layerList.querySelector('.layer-tag[data-name="' + name + '"]');
+      if (tag) tag.classList.add('selected');
+      updateEditor();
+    }
+
+    function deselectAll() {
+      const order = data ? (data.stacking_order || []) : [];
+      canvas.querySelectorAll('.layer').forEach(l => {
+        l.classList.remove('selected');
+        const name = l.dataset.name;
+        const idx = order.indexOf(name);
+        l.style.zIndex = idx >= 0 ? idx : 0;
+      });
+      canvas.querySelectorAll('.repeat-group').forEach(g => {
+        g.classList.remove('selected');
+      });
+      layerList.querySelectorAll('.layer-tag').forEach(t => t.classList.remove('selected'));
+      selectedName = null;
+      updateEditor();
+    }
+
+    function getLayerEl(name) {
+      return canvas.querySelector('.layer[data-name="' + name + '"]');
+    }
+
+    function toggleLayer(name) {
+      const el = getLayerEl(name);
+      const tag = layerList.querySelector('.layer-tag[data-name="' + name + '"]');
+      if (el) {
+        const hidden = el.style.display === 'none';
+        el.style.display = hidden ? 'block' : 'none';
+        if (tag) tag.classList.toggle('hidden', !hidden);
+      }
+    }
+
+    // ─── Sync DOM → Data ───
+    function syncLayoutFromDOM(name) {
+      // Check if it's a repeat group container
+      const container = canvas.querySelector('.repeat-group[data-name="' + name + '"]');
+      if (container) {
+        const layer = (data.layers || []).find(l => l.name === name);
+        if (layer) {
+          layer.layout = {
+            x: parseInt(container.style.left) || 0,
+            y: parseInt(container.style.top) || 0,
+            width: parseInt(container.style.width) || 0,
+            height: parseInt(container.style.height) || 0
+          };
+        }
+        return;
+      }
+
+      const el = getLayerEl(name);
+      if (!el) return;
+      const layer = (data.layers || []).find(l => l.name === name);
+      if (!layer) return;
+      layer.layout = {
+        x: parseInt(el.style.left) || 0,
+        y: parseInt(el.style.top) || 0,
+        width: parseInt(el.style.width) || 0,
+        height: parseInt(el.style.height) || 0
+      };
+    }
+
+    // ─── Editor Panel ───
+    function buildLayerList(layers) {
+      layerList.innerHTML = '';
+
+      // Separate repeat instances from regular layers (skip parent templates)
+      const regularLayers = layers.filter(l => !l.is_repeat_instance && !l.is_repeat_parent);
+      const repeatGroups = {};
+      layers.forEach(l => {
+        if (l.is_repeat_instance && l.parent_id) {
+          if (!repeatGroups[l.parent_id]) repeatGroups[l.parent_id] = [];
+          repeatGroups[l.parent_id].push(l);
+        }
+      });
+
+      // Regular layers first
+      regularLayers.forEach(layer => {
+        const tag = createLayerTag(layer);
+        layerList.appendChild(tag);
+      });
+
+      // Then repeat groups
+      Object.entries(repeatGroups).forEach(([parentId, instances]) => {
+        const group = document.createElement('div');
+        group.style.cssText = 'display:flex; flex-direction:column; gap:4px; margin:4px 0;';
+
+        const firstInst = instances[0];
+        const displayParent = firstInst.parent_name || parentId;
+
+        const header = document.createElement('button');
+        header.className = 'layer-tag';
+        header.style.cssText = 'background:#1e3a5f; border-color:#2563eb; width:auto; text-align:left;';
+        header.textContent = `🔄 ${displayParent} (${instances.length})`;
+        let collapsed = false;
+        header.onclick = () => {
+          collapsed = !collapsed;
+          itemsDiv.style.display = collapsed ? 'none' : 'flex';
+          header.textContent = (collapsed ? '▶' : '▼') + ` 🔄 ${parentId} (${instances.length})`;
+        };
+        group.appendChild(header);
+
+        const itemsDiv = document.createElement('div');
+        itemsDiv.style.cssText = 'display:flex; flex-wrap:wrap; gap:4px; padding-left:12px;';
+        instances.forEach(layer => {
+          const tag = createLayerTag(layer);
+          itemsDiv.appendChild(tag);
+        });
+        group.appendChild(itemsDiv);
+        layerList.appendChild(group);
+      });
+    }
+
+    function createLayerTag(layer) {
+      const tag = document.createElement('button');
+      tag.className = 'layer-tag';
+      let prefix = '';
+      if (layer.is_repeat_panel) prefix = '📋 ';
+      else if (layer.is_repeat_instance) prefix = '🔄 ';
+      tag.textContent = prefix + layer.name;
+      if (layer.is_repeat_panel) {
+        tag.style.background = '#1e3a5f';
+        tag.style.borderColor = '#f59e0b';
+      }
+      tag.dataset.name = layer.name;
+      tag.onclick = () => selectLayer(layer.name);
+      return tag;
+    }
+
+    function getRepeatParent(layer) {
+      if (!layer || !data) return null;
+      let pid = '';
+      if (layer.is_repeat_instance) pid = layer.parent_id || '';
+      else if (layer.is_repeat_panel) pid = layer.repeat_parent_id || '';
+      if (!pid) return null;
+      return (data.layers || []).find(l => l.is_repeat_parent && (l.id === pid || l.name === pid));
+    }
+
+    function updateEditor() {
+      if (!selectedName || !data) {
+        editorPanel.innerHTML = '<h3>📝 Layer Properties</h3><div class="empty">Select a layer to edit its properties</div>';
+        return;
+      }
+      const layer = (data.layers || []).find(l => l.name === selectedName);
+      if (!layer) return;
+      const l = layer.layout || {};
+
+      let repeatInfo = '';
+      if (layer.is_repeat_panel) {
+        repeatInfo = `
+          <div style="background:#3f2e1e; border:1px solid #f59e0b; border-radius:6px; padding:8px; margin-bottom:10px; font-size:11px;">
+            <div style="color:#fbbf24; font-weight:600;">📋 Panel Background</div>
+            <div style="color:#94a3b8; margin-top:4px;">Parent: <strong>${esc(layer.repeat_parent_id || '')}</strong></div>
+            <div style="color:#94a3b8;">Container for repeat instances</div>
+          </div>
+        `;
+      } else if (layer.is_repeat_instance) {
+        const mode = layer.repeat_mode === 'grid'
+          ? `Grid cell (${layer.cell_row + 1},${layer.cell_col + 1})`
+          : `List item [${layer.cell_index + 1}]`;
+        repeatInfo = `
+          <div style="background:#1e3a5f; border:1px solid #2563eb; border-radius:6px; padding:8px; margin-bottom:10px; font-size:11px;">
+            <div style="color:#60a5fa; font-weight:600;">🔄 Repeat Instance</div>
+            <div style="color:#94a3b8; margin-top:4px;">Parent: <strong>${esc(layer.parent_id || '')}</strong></div>
+            <div style="color:#94a3b8;">${mode}</div>
+          </div>
+        `;
+      }
+
+      // Repeat config editor (shown for instances, panels, and parent)
+      let repeatConfigHTML = '';
+      let configTarget = layer.is_repeat_parent ? layer : getRepeatParent(layer);
+      if (configTarget) {
+        const parent = configTarget;
+        const config = parent.repeat_config || {};
+        const area = config.area_layout || {};
+        const mode = parent.repeat_mode || 'grid';
+        const pLayout = parent.layout || {};
+        const areaX = area.x !== undefined ? area.x : pLayout.x || 0;
+        const areaY = area.y !== undefined ? area.y : pLayout.y || 0;
+        const pad = config.padding || {};
+        const pTop = (typeof pad === 'object') ? (pad.top || 0) : (pad || 0);
+        const pRight = (typeof pad === 'object') ? (pad.right || 0) : (pad || 0);
+        const pBottom = (typeof pad === 'object') ? (pad.bottom || 0) : (pad || 0);
+        const pLeft = (typeof pad === 'object') ? (pad.left || 0) : (pad || 0);
+        if (mode === 'grid') {
+          repeatConfigHTML = `
+            <div style="background:#1e3a2f; border:1px solid #22c55e; border-radius:6px; padding:8px; margin-bottom:10px; font-size:11px;">
+              <div style="color:#4ade80; font-weight:600;">🔧 Repeat Config (Grid)</div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Gap X</label><input type="number" id="rcGapX" value="${config.gap_x || 0}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Gap Y</label><input type="number" id="rcGapY" value="${config.gap_y || 0}"></div>
+              </div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Area X</label><input type="number" id="rcAreaX" value="${areaX}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Area Y</label><input type="number" id="rcAreaY" value="${areaY}"></div>
+              </div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Pad T</label><input type="number" id="rcPadT" value="${pTop}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad R</label><input type="number" id="rcPadR" value="${pRight}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad B</label><input type="number" id="rcPadB" value="${pBottom}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad L</label><input type="number" id="rcPadL" value="${pLeft}"></div>
+              </div>
+              <div style="margin-top:8px;">
+                <button onclick="applyRepeatConfig()" style="background:#15803d; border:1px solid #22c55e; color:#fff; padding:5px 12px; border-radius:6px; font-size:11px; cursor:pointer;">Apply to Group</button>
+              </div>
+            </div>
+          `;
+        } else if (mode === 'list') {
+          repeatConfigHTML = `
+            <div style="background:#1e3a2f; border:1px solid #22c55e; border-radius:6px; padding:8px; margin-bottom:10px; font-size:11px;">
+              <div style="color:#4ade80; font-weight:600;">🔧 Repeat Config (List)</div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Gap</label><input type="number" id="rcGap" value="${config.gap || 0}"></div>
+              </div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Area X</label><input type="number" id="rcAreaX" value="${areaX}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Area Y</label><input type="number" id="rcAreaY" value="${areaY}"></div>
+              </div>
+              <div class="row" style="margin-top:6px;">
+                <div class="field" style="margin-bottom:0;"><label>Pad T</label><input type="number" id="rcPadT" value="${pTop}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad R</label><input type="number" id="rcPadR" value="${pRight}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad B</label><input type="number" id="rcPadB" value="${pBottom}"></div>
+                <div class="field" style="margin-bottom:0;"><label>Pad L</label><input type="number" id="rcPadL" value="${pLeft}"></div>
+              </div>
+              <div style="margin-top:8px;">
+                <button onclick="applyRepeatConfig()" style="background:#15803d; border:1px solid #22c55e; color:#fff; padding:5px 12px; border-radius:6px; font-size:11px; cursor:pointer;">Apply to Group</button>
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      editorPanel.innerHTML = `
+        <h3>📝 Layer Properties</h3>
+        ${repeatInfo}
+        ${repeatConfigHTML}
+        <div class="field"><label>Name</label><input type="text" id="edName" value="${esc(layer.name)}" onchange="updateProp('name', this.value)" ${layer.is_repeat_instance ? 'readonly style="opacity:0.6;"' : ''}></div>
+        <div class="field"><label>Content</label><input type="text" id="edContent" value="${esc(layer.content || '')}" onchange="updateProp('content', this.value)"></div>
+        <div class="field"><label>Status</label><input type="text" id="edStatus" value="${esc(layer.status || '')}" onchange="updateProp('status', this.value)"></div>
+        <div class="row">
+          <div class="field"><label>X</label><input type="number" id="edX" value="${l.x || 0}" onchange="updateLayout('x', this.value)"></div>
+          <div class="field"><label>Y</label><input type="number" id="edY" value="${l.y || 0}" onchange="updateLayout('y', this.value)"></div>
+          <div class="field"><label>W</label><input type="number" id="edW" value="${l.width || 0}" onchange="updateLayout('width', this.value)"></div>
+          <div class="field"><label>H</label><input type="number" id="edH" value="${l.height || 0}" onchange="updateLayout('height', this.value)"></div>
+        </div>
+        <div class="field"><label>Source</label><input type="text" value="${esc(layer.source || '')}" readonly style="opacity:0.6;"></div>
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button onclick="toggleLayer('${esc(selectedName)}'); updateEditor();" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:5px 12px; border-radius:6px; font-size:12px; cursor:pointer;">
+            ${getLayerEl(selectedName)?.style.display === 'none' ? '👁 Show' : '🙈 Hide'} Layer
+          </button>
+        </div>
+      `;
+    }
+
+    function recomputeRepeatLayouts(parentId) {
+      const parent = data.layers.find(l => l.is_repeat_parent && (l.id === parentId || l.name === parentId));
+      if (!parent) return;
+
+      const config = parent.repeat_config || {};
+      const mode = parent.repeat_mode || 'grid';
+
+      // Update CSS on the existing DOM container (mirrors Figma auto layout)
+      const container = canvas.querySelector('.repeat-group[data-group-id="' + parentId + '"]');
+      if (!container) return;
+
+      const autoFrame = container.querySelector('.repeat-autoframe');
+      if (!autoFrame) return;
+
+      const padding = resolvePadding(config);
+      autoFrame.style.padding = `${padding.top}px ${padding.right}px ${padding.bottom}px ${padding.left}px`;
+
+      if (mode === 'grid') {
+        const cols = config.cols || 1;
+        const gapX = config.gap_x || 0;
+        const gapY = config.gap_y || 0;
+        autoFrame.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+        autoFrame.style.gap = `${gapY}px ${gapX}px`;
+
+        // Update instance grid positions
+        const instances = data.layers.filter(l => l.is_repeat_instance && l.parent_id === parentId);
+        for (const inst of instances) {
+          const el = autoFrame.querySelector('.repeat-instance[data-name="' + inst.name + '"]');
+          if (el) {
+            el.style.gridColumn = (inst.cell_col || 0) + 1;
+            el.style.gridRow = (inst.cell_row || 0) + 1;
+          }
+        }
+      } else if (mode === 'list') {
+        const direction = config.direction || 'horizontal';
+        const gap = config.gap || 0;
+        autoFrame.style.flexDirection = direction === 'horizontal' ? 'row' : 'column';
+        autoFrame.style.gap = gap + 'px';
+      }
+
+      // Update panel to fill container
+      const panel = data.layers.find(l => l.is_repeat_panel && l.repeat_parent_id === parentId);
+      if (panel) {
+        panel.layout = {
+          x: parent.layout.x,
+          y: parent.layout.y,
+          width: parent.layout.width,
+          height: parent.layout.height
+        };
+      }
+    }
+
+    function applyRepeatConfig() {
+      if (!selectedName || !data) return;
+      const layer = (data.layers || []).find(l => l.name === selectedName);
+      let configTarget = layer.is_repeat_parent ? layer : getRepeatParent(layer);
+      if (!configTarget) return;
+
+      const config = configTarget.repeat_config || {};
+      const mode = configTarget.repeat_mode || 'grid';
+
+      // Padding (common for both grid and list)
+      const padTEl = document.getElementById('rcPadT');
+      const padREl = document.getElementById('rcPadR');
+      const padBEl = document.getElementById('rcPadB');
+      const padLEl = document.getElementById('rcPadL');
+      config.padding = {
+        top: padTEl ? (parseInt(padTEl.value) || 0) : 0,
+        right: padREl ? (parseInt(padREl.value) || 0) : 0,
+        bottom: padBEl ? (parseInt(padBEl.value) || 0) : 0,
+        left: padLEl ? (parseInt(padLEl.value) || 0) : 0,
+      };
+
+      if (mode === 'grid') {
+        const gapXEl = document.getElementById('rcGapX');
+        const gapYEl = document.getElementById('rcGapY');
+        const areaXEl = document.getElementById('rcAreaX');
+        const areaYEl = document.getElementById('rcAreaY');
+        if (gapXEl) { const v = parseInt(gapXEl.value); if (!isNaN(v)) config.gap_x = v; }
+        if (gapYEl) { const v = parseInt(gapYEl.value); if (!isNaN(v)) config.gap_y = v; }
+        if (areaXEl) { const v = parseInt(areaXEl.value); if (!isNaN(v)) { config.area_layout = config.area_layout || {}; config.area_layout.x = v; } }
+        if (areaYEl) { const v = parseInt(areaYEl.value); if (!isNaN(v)) { config.area_layout = config.area_layout || {}; config.area_layout.y = v; } }
+      } else if (mode === 'list') {
+        const gapEl = document.getElementById('rcGap');
+        const areaXEl = document.getElementById('rcAreaX');
+        const areaYEl = document.getElementById('rcAreaY');
+        if (gapEl) { const v = parseInt(gapEl.value); if (!isNaN(v)) config.gap = v; }
+        if (areaXEl) { const v = parseInt(areaXEl.value); if (!isNaN(v)) { config.area_layout = config.area_layout || {}; config.area_layout.x = v; } }
+        if (areaYEl) { const v = parseInt(areaYEl.value); if (!isNaN(v)) { config.area_layout = config.area_layout || {}; config.area_layout.y = v; } }
+      }
+      configTarget.repeat_config = config;
+
+      recomputeRepeatLayouts(configTarget.id || configTarget.name);
+      renderAll();
+      selectLayer(selectedName);
+      status('Repeat config applied to group', 'ok');
+    }
+
+    function updateProp(key, value) {
+      if (!selectedName || !data) return;
+      const layer = (data.layers || []).find(l => l.name === selectedName);
+      if (layer) layer[key] = value;
+      if (key === 'name') {
+        // Re-render to update DOM
+        renderAll();
+        selectLayer(value);
+      }
+    }
+
+    function updateLayout(key, value) {
+      if (!selectedName || !data) return;
+      const v = parseInt(value);
+      if (isNaN(v)) return;
+      const layer = (data.layers || []).find(l => l.name === selectedName);
+      if (layer) {
+        layer.layout = layer.layout || {};
+        layer.layout[key] = v;
+      }
+      const el = getLayerEl(selectedName);
+      if (el) {
+        if (key === 'x') el.style.left = v + 'px';
+        if (key === 'y') el.style.top = v + 'px';
+        if (key === 'width') el.style.width = v + 'px';
+        if (key === 'height') el.style.height = v + 'px';
+      }
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ─── Save / Reset ───
+    function saveJSON() {
+      if (!data) { alert('No data loaded'); return; }
+      const out = JSON.parse(JSON.stringify(data));
+      out.updated_at = new Date().toISOString();
+      const blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (data.project || 'project') + '_enhanced_layer_plan.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      status('Exported: ' + a.download, 'ok');
+    }
+
+    function resetLayout() {
+      if (!originalData) return;
+      data = JSON.parse(JSON.stringify(originalData));
+      renderAll();
+      status('Reset to original layout', 'ok');
+    }
+
+    function fitToScreen() {
+      if (!data) return;
+      const dims = data.dimensions || { width: 1024, height: 1024 };
+      const availW = window.innerWidth - 40;
+      const availH = window.innerHeight - 300;
+      const scale = Math.min(availW / dims.width, availH / dims.height, 1);
+      canvasWrap.style.transform = 'scale(' + scale + ')';
+      canvasWrap.style.transformOrigin = 'top center';
+      canvasScale = scale;
+    }
+
+    function importImageForLayer(layerName) {
+      pendingImportLayer = layerName;
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/png,image/jpeg,image/webp';
+      input.onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = ev.target.result;
+          // Update the layer's source in data
+          const layer = (data.layers || []).find(l => l.name === layerName);
+          if (layer) {
+            layer.source = dataUrl;
+            // Re-render just this layer's image
+            const el = getLayerEl(layerName);
+            if (el) {
+              const oldImg = el.querySelector('img');
+              const placeholder = el.querySelector('div');
+              if (placeholder) placeholder.remove();
+              if (oldImg) {
+                oldImg.src = dataUrl;
+                oldImg.style.display = 'block';
+                oldImg.onerror = null;
+              }
+            }
+            status('Imported image for ' + layerName, 'ok');
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    }
+
+    function status(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = 'status ' + (cls || '');
+    }
+
+    // Keyboard
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedName) {
+        toggleLayer(selectedName);
+      }
+    });
+  </script>
+</body>
+</html>
